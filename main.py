@@ -7,10 +7,15 @@ Pipeline per X, cheapest first:
      Sinclair's 7 bases {2, 325, 9375, 28178, 450775, 9780504, 1795265022}
      below 2^64.  Base 2 runs first, so most composites exit after one
      modular exponentiation and primes cost only the full set.
-  3. Perfect-power check (isqrt, then prime exponents via float roots):
-     a prime square near 2^62 would otherwise be Pollard rho's worst case.
-  4. Brent's Pollard rho with batch gcd (m = 128) for what is left --
-     balanced semiprimes and the like.
+  3. Perfect-power check, square and cube only: a prime square near 2^62
+     would otherwise be Pollard rho's worst case, and a prime cube's root
+     is near 2^21.  Every other perfect power below 2^62 has a base below
+     2^13, which rho (or the primorial strip) resolves in a few steps.
+  4. Brent's Pollard rho with batch gcd (m = 256) for what is left --
+     balanced semiprimes and the like.  The batch product takes one
+     modular reduction per four differences instead of per step, and the
+     checkpoint walk is unrolled four steps at a time; both measured
+     faster head-to-head against the plain loop.
 Sigma is then the multiplicative product over prime powers.  Results are
 cached, so repeated X in a batch are free.  Standard library only.
 """
@@ -35,11 +40,6 @@ _PRIMES = (
 _PRIMORIAL = 1
 for _p in _PRIMES:
     _PRIMORIAL *= _p
-
-# Prime exponents worth testing for a perfect power below 2^62 (a composite
-# exponent implies a prime-exponent root too, so primes suffice).
-_POWER_EXPONENTS = (3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47,
-                    53, 59, 61)
 
 
 def _is_prime(n):
@@ -73,18 +73,19 @@ def _is_prime(n):
 
 
 def _perfect_power(n):
-    """Return (root, exponent) if n is a perfect power, else None."""
+    """Return (root, exponent) if n is a square or a cube, else None.
+
+    Higher odd powers need no check: below 2^62 their base is under
+    2^(62/5) < 5400, so the primorial strip or a few rho steps find it.
+    Even exponents are squares; exponents divisible by 3 are cubes.
+    """
     r = isqrt(n)
     if r * r == n:
         return r, 2
-    bits = n.bit_length()
-    for e in _POWER_EXPONENTS:
-        if e >= bits:
-            break
-        r = int(round(n ** (1.0 / e)))
-        for cand in (r - 2, r - 1, r, r + 1, r + 2):
-            if cand > 1 and pow(cand, e) == n:
-                return cand, e
+    r = int(round(n ** (1.0 / 3)))
+    for cand in (r - 2, r - 1, r, r + 1, r + 2):
+        if cand > 1 and cand * cand * cand == n:
+            return cand, 3
     return None
 
 
@@ -100,19 +101,36 @@ def _rho(n):
         x = y
         while g == 1:
             x = y
-            for _ in range(r):
+            full = r & ~3
+            for _ in range(0, full, 4):
+                y = (y * y + c) % n
+                y = (y * y + c) % n
+                y = (y * y + c) % n
+                y = (y * y + c) % n
+            for _ in range(r - full):
                 y = (y * y + c) % n
             k = 0
             while k < r and g == 1:
                 ys = y
                 lim = r - k
-                if lim > 128:
-                    lim = 128
-                for _ in range(lim):
+                if lim > 256:
+                    lim = 256
+                full = lim & ~3
+                for _ in range(0, full, 4):
+                    y = (y * y + c) % n
+                    d = x - y
+                    y = (y * y + c) % n
+                    d *= x - y
+                    y = (y * y + c) % n
+                    d *= x - y
+                    y = (y * y + c) % n
+                    d *= x - y
+                    q = q * d % n
+                for _ in range(lim - full):
                     y = (y * y + c) % n
                     q = q * (x - y) % n
                 g = gcd(q, n)
-                k += 128
+                k += 256
             r <<= 1
         if g == n:
             # Batch caught both factors at once: replay the last batch

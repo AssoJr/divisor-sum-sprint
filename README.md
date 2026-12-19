@@ -10,23 +10,31 @@ primorial of the 168 primes <= 1000 strips all small factors in a single
 C call (smooth numbers finish there); deterministic Miller-Rabin
 ({2, 7, 61} below 4,759,123,141, Sinclair's 7 bases below 2^64, base 2
 first so most composites exit after one exponentiation) settles primes;
-a perfect-power check (isqrt + prime exponents) removes prime squares,
-Pollard rho's worst case; Brent's Pollard rho with batch gcd (m = 128)
-splits what remains, i.e. balanced semiprimes. Sigma is the
-multiplicative product over prime powers, cached per X.
+a square/cube perfect-power check removes Pollard rho's worst cases
+(higher powers below 2^62 have bases under 2^13, resolved by the strip
+or a few rho steps); Brent's Pollard rho splits what remains, i.e.
+balanced semiprimes. Sigma is the multiplicative product over prime
+powers, cached per X.
 
-A CRT-packed batch rho (all 128 walks in one big integer) was prototyped
-and rejected on measurement: big-int division is quadratic, so one packed
-step cost several times 128 separate small-modulus steps.
+v2, iterated after v1 with every change measured paired/interleaved
+against v1: the rho batch product takes one modular reduction per four
+differences instead of per step, the Brent checkpoint walk is unrolled
+four steps at a time, batch gcd m = 256, and the perfect-power check is
+trimmed to square+cube. Measured ~5–6% faster than v1 on balanced
+semiprime and mixed 128-number batches (paired median ratios
+0.929–0.983 across three seeds), neutral on primes, prime powers and
+smooth batches. Rejected after measuring: larger primorials
+(≤5000/20000/100000), BPSW, other batch groupings, and a CRT-packed
+batch rho prototyped in v1.
 
-Verified against brute-force sigma for 2..2999, known sigma for primes,
-prime powers and semiprimes, Carmichael numbers and the strong
-pseudoprime 3825123056546413051, and constructed 128-number batches
-checked against the factorisations they were built from. Local timing
-(Python 3.12, shared/throttled CPU, median of 3 subprocess runs including
-startup; the grader runs Python 3.13): 128 balanced semiprimes with
-31-bit factors ~3.0 s, 128 primes near 2^62 ~44 ms, 128 smooth ~30 ms,
-128 prime powers ~31 ms, mixed 32 of each ~0.75 s.
+Verified against brute-force sigma for 2..2999, Carmichael numbers,
+strong pseudoprimes up to 3825123056546413051, X maximum
+4611686018427387903, 232 prime-power cases (all exponents 2..61,
+including bases > 1000 at exponent ≥ 5), 300 construction-known
+factorisations, 400 random X vs v1, and stdin end-to-end including
+duplicates. Local timing is Python 3.12 on a shared/throttled CPU;
+the grader runs Python 3.13, so paired ratios are the claim, not
+absolute milliseconds.
 
 ## Run it
 
